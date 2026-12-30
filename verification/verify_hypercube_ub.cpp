@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <numeric>
 #include <set>
 #include <stdexcept>
@@ -224,8 +225,27 @@ struct Cube {
   void verify(const string &cert_dir, int ko, int kp) const {
     uint64_t expected_orbits = burnside_orbits();
     string prefix = cert_dir + "/q" + to_string(D);
-    ifstream table(prefix + ".txt");
+    ifstream table(prefix + ".txt", ios::binary);
     require_cond(static_cast<bool>(table), "cannot open " + prefix + ".txt");
+    string raw_table((istreambuf_iterator<char>(table)), istreambuf_iterator<char>());
+    require_cond(!raw_table.empty() && raw_table.back() == '\n',
+                 prefix + ".txt must be non-empty and end with LF");
+    require_cond(raw_table.find('\r') == string::npos && raw_table.find('\0') == string::npos,
+                 prefix + ".txt contains forbidden CR or NUL byte");
+
+    auto parse_canon_u64 = [](const string &tok, Word &out) -> bool {
+      if (tok.empty()) return false;
+      if (tok.size() > 1 && tok[0] == '0') return false;
+      Word v = 0;
+      for (char ch : tok) {
+        if (ch < '0' || ch > '9') return false;
+        Word d = static_cast<Word>(ch - '0');
+        if (v > (numeric_limits<Word>::max() - d) / 10) return false;
+        v = v * 10 + d;
+      }
+      out = v;
+      return true;
+    };
 
     string bin_path = prefix + (D == 4 ? ".bin.gz" : ".bin");
     gzFile in = gzopen(bin_path.c_str(), "rb");
@@ -238,8 +258,23 @@ struct Cube {
     const size_t bytes_per_map = static_cast<size_t>(N / 2);
     vector<unsigned char> buf(maps_per_rep * bytes_per_map);
 
-    while (table >> ws && table.peek() != EOF) {
-      require_cond(static_cast<bool>(table >> root >> push_mask >> code), "truncated orbit table");
+    size_t tpos = 0;
+    while (tpos < raw_table.size()) {
+      size_t nl = raw_table.find('\n', tpos);
+      require_cond(nl != string::npos, "missing LF in " + prefix + ".txt");
+      string line = raw_table.substr(tpos, nl - tpos);
+      tpos = nl + 1;
+      require_cond(!line.empty() && line.front() != ' ' && line.back() != ' ',
+                   "malformed whitespace in " + prefix + ".txt");
+      size_t s1 = line.find(' ');
+      require_cond(s1 != string::npos, "truncated orbit table line");
+      size_t s2 = line.find(' ', s1 + 1);
+      require_cond(s2 != string::npos && line.find(' ', s2 + 1) == string::npos,
+                   "orbit table line must have exactly 3 space-separated integers");
+      require_cond(parse_canon_u64(line.substr(0, s1), root) &&
+                       parse_canon_u64(line.substr(s1 + 1, s2 - s1 - 1), push_mask) &&
+                       parse_canon_u64(line.substr(s2 + 1), code),
+                   "non-canonical integer in " + prefix + ".txt");
       require_cond(root <= all_edges && push_mask < (1ULL << N), "orbit entry out of range");
       expand_orbit(root, seen);
       check_map(root, static_cast<int>(push_mask), code, kp);
@@ -261,7 +296,7 @@ struct Cube {
     int extra = gzgetc(in);
     bool eof_ok = gzeof(in);
     int close_rc = gzclose(in);
-    require_cond(table.eof() && extra == -1 && eof_ok && close_rc == Z_OK,
+    require_cond(extra == -1 && eof_ok && close_rc == Z_OK,
                  "trailing data or gzip error in " + bin_path);
     require_cond(reps == expected_orbits,
                  "orbit count mismatch: got " + to_string(reps) + " expected " +

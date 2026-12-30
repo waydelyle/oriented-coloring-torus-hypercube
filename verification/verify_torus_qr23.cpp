@@ -19,10 +19,12 @@
 #include <cstdint>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -69,16 +71,60 @@ static int min_directed_arcs(const set<Bits> &pool) {
   return result;
 }
 
+static bool parse_canonical_uint(const string &tok, uint64_t &out) {
+  if (tok.empty()) return false;
+  if (tok.size() > 1 && tok[0] == '0') return false;
+  uint64_t val = 0;
+  for (char c : tok) {
+    if (c < '0' || c > '9') return false;
+    uint64_t d = static_cast<uint64_t>(c - '0');
+    if (val > (numeric_limits<uint64_t>::max() - d) / 10) return false;
+    val = val * 10 + d;
+  }
+  out = val;
+  return true;
+}
+
+static vector<string> split_strict_spaces(const string &line) {
+  insist(!line.empty(), "unexpected empty line");
+  insist(line.find('\r') == string::npos, "CRLF not allowed");
+  insist(line.front() != ' ' && line.back() != ' ', "leading or trailing space not allowed");
+  vector<string> out;
+  size_t i = 0;
+  while (i < line.size()) {
+    size_t j = line.find(' ', i);
+    if (j == string::npos) j = line.size();
+    insist(j > i, "consecutive spaces not allowed");
+    out.push_back(line.substr(i, j - i));
+    i = j + 1;
+  }
+  return out;
+}
+
 static void init_and_facts12(const string &qr23_path) {
-  ifstream fin(qr23_path);
+  ifstream fin(qr23_path, ios::binary);
   insist(static_cast<bool>(fin), "cannot open " + qr23_path);
+  string raw((istreambuf_iterator<char>(fin)), istreambuf_iterator<char>());
+  insist(!raw.empty() && raw.back() == '\n', "qr23.arcs must be non-empty and end with LF");
+  insist(raw.find('\r') == string::npos && raw.find('\0') == string::npos,
+         "qr23.arcs contains forbidden CR or NUL byte");
   set<pair<int, int>> arcs;
-  int a = 0, b = 0;
-  while (fin >> a >> b) {
-    insist(a >= 0 && a < 23 && b >= 0 && b < 23, "vertex out of range in qr23.arcs");
+  size_t pos = 0;
+  while (pos < raw.size()) {
+    size_t nl = raw.find('\n', pos);
+    insist(nl != string::npos, "qr23.arcs missing trailing LF");
+    string line = raw.substr(pos, nl - pos);
+    pos = nl + 1;
+    auto toks = split_strict_spaces(line);
+    insist(toks.size() == 2, "qr23.arcs line must have exactly 2 integers");
+    uint64_t ua = 0, ub = 0;
+    insist(parse_canonical_uint(toks[0], ua) && parse_canonical_uint(toks[1], ub),
+           "non-canonical integer in qr23.arcs");
+    insist(ua < 23 && ub < 23, "vertex out of range in qr23.arcs");
+    int a = static_cast<int>(ua), b = static_cast<int>(ub);
     insist(arcs.emplace(a, b).second, "duplicate arc in qr23.arcs");
   }
-  insist(fin.eof() && arcs.size() == 253, "qr23.arcs must have exactly 253 arcs");
+  insist(arcs.size() == 253, "qr23.arcs must have exactly 253 arcs");
 
   for (int i = 0; i < 23; i++) {
     neigh[0][i] = neigh[1][i] = 0;
@@ -253,20 +299,121 @@ static void verify_fact3() {
        << " failures=0 min_y_endpoints=" << worst_y_endpoints << "\n";
 }
 
+struct Sha256 {
+  array<uint32_t, 8> h = {
+      0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
+      0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u,
+  };
+  array<uint8_t, 64> buf = {};
+  size_t buf_len = 0;
+  uint64_t total_bits = 0;
+
+  static inline uint32_t rotr(uint32_t x, uint32_t n) { return (x >> n) | (x << (32u - n)); }
+
+  void compress(const uint8_t *block) {
+    static constexpr array<uint32_t, 64> k = {
+        0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
+        0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
+        0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
+        0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
+        0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfcu, 0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
+        0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
+        0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
+        0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u,
+    };
+    array<uint32_t, 64> w = {};
+    for (int i = 0; i < 16; i++) {
+      w[i] = (static_cast<uint32_t>(block[4 * i]) << 24) |
+             (static_cast<uint32_t>(block[4 * i + 1]) << 16) |
+             (static_cast<uint32_t>(block[4 * i + 2]) << 8) |
+             static_cast<uint32_t>(block[4 * i + 3]);
+    }
+    for (int i = 16; i < 64; i++) {
+      uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+      uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+      w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+    }
+    uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+    for (int i = 0; i < 64; i++) {
+      uint32_t S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      uint32_t ch = (e & f) ^ ((~e) & g);
+      uint32_t t1 = hh + S1 + ch + k[i] + w[i];
+      uint32_t S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+      uint32_t t2 = S0 + maj;
+      hh = g; g = f; f = e; e = d + t1;
+      d = c; c = b; b = a; a = t1 + t2;
+    }
+    h[0] += a; h[1] += b; h[2] += c; h[3] += d;
+    h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+  }
+
+  void update(const uint8_t *data, size_t len) {
+    total_bits += static_cast<uint64_t>(len) * 8ULL;
+    size_t i = 0;
+    if (buf_len > 0) {
+      while (i < len && buf_len < 64) buf[buf_len++] = data[i++];
+      if (buf_len == 64) {
+        compress(buf.data());
+        buf_len = 0;
+      }
+    }
+    while (i + 64 <= len) {
+      compress(data + i);
+      i += 64;
+    }
+    while (i < len) buf[buf_len++] = data[i++];
+  }
+
+  string hex_digest() {
+    buf[buf_len++] = 0x80u;
+    if (buf_len > 56) {
+      while (buf_len < 64) buf[buf_len++] = 0;
+      compress(buf.data());
+      buf_len = 0;
+    }
+    while (buf_len < 56) buf[buf_len++] = 0;
+    for (int i = 7; i >= 0; i--) buf[buf_len++] = static_cast<uint8_t>((total_bits >> (8 * i)) & 0xFFu);
+    compress(buf.data());
+    static constexpr char hex[] = "0123456789abcdef";
+    string out;
+    out.reserve(64);
+    for (uint32_t v : h) {
+      for (int sh = 28; sh >= 0; sh -= 4) out.push_back(hex[(v >> sh) & 0xFu]);
+    }
+    return out;
+  }
+};
+
 static void verify_bad23_table(const string &bad23_path) {
   gzFile in = gzopen(bad23_path.c_str(), "rb");
   insist(in != nullptr, "cannot open " + bad23_path);
   char linebuf[256];
   uint64_t rows = 0;
+  set<tuple<Bits, Bits, Bits, Bits, int, int>> seen_rows;
+  Sha256 hasher;
   while (gzgets(in, linebuf, sizeof(linebuf)) != nullptr) {
     string s(linebuf);
-    if (s.find_first_not_of(" \t\r\n") == string::npos) continue;
-    istringstream iss(s);
-    Bits A = 0, B = 0, C = 0, D = 0;
-    int i_sgn = -1, j_sgn = -1;
-    insist(static_cast<bool>(iss >> A >> B >> C >> D >> i_sgn >> j_sgn),
-           "malformed row in bad23.txt.gz");
-    insist(i_sgn >= 0 && i_sgn < 4 && j_sgn >= 0 && j_sgn < 4, "sign out of range in bad23");
+    hasher.update(reinterpret_cast<const uint8_t *>(s.data()), s.size());
+    insist(!s.empty() && s.back() == '\n', "bad23.txt.gz line missing LF terminator");
+    s.pop_back();
+    auto toks = split_strict_spaces(s);
+    insist(toks.size() == 6, "malformed row in bad23.txt.gz");
+    uint64_t uA = 0, uB = 0, uC = 0, uD = 0, uis = 0, ujs = 0;
+    insist(parse_canonical_uint(toks[0], uA) && parse_canonical_uint(toks[1], uB) &&
+               parse_canonical_uint(toks[2], uC) && parse_canonical_uint(toks[3], uD) &&
+               parse_canonical_uint(toks[4], uis) && parse_canonical_uint(toks[5], ujs),
+           "non-canonical integer in bad23.txt.gz");
+    insist(uA < (1u << 23) && uB < (1u << 23) && uC < (1u << 23) && uD < (1u << 23),
+           "mask out of range in bad23.txt.gz");
+    insist(uis < 4ULL && ujs < 4ULL, "sign out of range in bad23");
+    Bits A = static_cast<Bits>(uA), B = static_cast<Bits>(uB), C = static_cast<Bits>(uC),
+         D = static_cast<Bits>(uD);
+    int i_sgn = static_cast<int>(uis), j_sgn = static_cast<int>(ujs);
+    insist(A == 107u || A == 427u || A == 1221u || A == 1305u,
+           "non-canonical first mask A in bad23.txt.gz");
+    insist(seen_rows.emplace(A, B, C, D, i_sgn, j_sgn).second,
+           "duplicate row in bad23.txt.gz");
     insist(valid_pair_lists.count(A) && valid_pair_lists.count(B) && valid_pair_lists.count(C) &&
                valid_pair_lists.count(D),
            "mask in bad23.txt.gz is not a valid QR23 pair list");
@@ -286,7 +433,10 @@ static void verify_bad23_table(const string &bad23_path) {
     rows++;
   }
   insist(gzeof(in) && gzclose(in) == Z_OK, "gzip error reading bad23.txt.gz");
-  insist(rows == 73670, "bad23.txt.gz row count != 73670");
+  insist(rows == 73670 && seen_rows.size() == 73670, "bad23.txt.gz unique row count != 73670");
+  string digest = hasher.hex_digest();
+  insist(digest == "9f93359e88f216d18e09cd490297d83ad135f10d58ea2e93f94afe6af4d0e39c",
+         "bad23.txt.gz canonical table SHA-256 mismatch: " + digest);
   cout << "PASS bad23.txt.gz | rows_verified=" << rows << " valid_colorings_found=0\n";
 }
 

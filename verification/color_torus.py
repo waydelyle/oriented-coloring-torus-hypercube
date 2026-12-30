@@ -10,10 +10,34 @@ Input lines on stdin follow the `m n vbits hbits` format:
 
 Outputs row-major vertex colors in {0, ..., 22} on stdout.
 """
+from __future__ import annotations
+
+from pathlib import Path
 import sys
+
+sys.dont_write_bytecode = True
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+
+from strict_io import (
+    decode_strict_utf8_lf,
+    ensure_non_bool_int,
+    expected_qr23_arcs,
+    load_and_verify_qr23_arcs,
+    parse_canonical_int,
+    read_strict_utf8_lf,
+    require,
+    run_strict_io_selftest,
+    split_canonical_spaces,
+    split_lf_lines,
+    validate_zenodo_metadata,
+    verify_torus_coloring,
+)
 
 P = range(23)
 QR = {(i * i) % 23 for i in range(1, 12)}
+_QR23_ARCS = expected_qr23_arcs()
 
 
 def is_arc(u: int, v: int, rev: str) -> bool:
@@ -21,6 +45,7 @@ def is_arc(u: int, v: int, rev: str) -> bool:
 
 
 def solve_cycle(states, ok):
+    require(len(states) >= 3, "Cycle must have at least 3 layers")
     for start in states[0]:
         prev = [{start: None}]
         for i, layer in enumerate(states[1:]):
@@ -45,8 +70,14 @@ def solve_cycle(states, ok):
 
 
 def color_torus(m: int, n: int, vbits: str, hbits: str) -> list[int]:
-    if min(m, n) < 3 or len(vbits) != m * n or len(hbits) != m * n or (set(vbits + hbits) - {"0", "1"}):
-        raise ValueError("Invalid dimensions or orientation bitstrings")
+    ensure_non_bool_int(m, label="m")
+    ensure_non_bool_int(n, label="n")
+    require(m >= 3 and n >= 3, f"Invalid torus dimensions ({m}, {n}): expected m >= 3 and n >= 3")
+    total = m * n
+    require(isinstance(vbits, str) and len(vbits) == total, "Invalid vbits length")
+    require(isinstance(hbits, str) and len(hbits) == total, "Invalid hbits length")
+    require(set(vbits) <= {"0", "1"} and set(hbits) <= {"0", "1"}, "Non-binary orientation bitstrings")
+
     rows = []
     for i in range(m - 2):
         states = [
@@ -69,12 +100,64 @@ def color_torus(m: int, n: int, vbits: str, hbits: str) -> list[int]:
         ladder,
         lambda j, a, b: all(is_arc(a[k], b[k], hbits[(m - 2 + k) * n + j]) for k in range(2)),
     )
-    return [x for row in rows + list(zip(*last)) for x in row]
+    colors = [x for row in rows + list(zip(*last)) for x in row]
+    verify_torus_coloring(m, n, vbits, hbits, colors, _QR23_ARCS, label=f"C_{m}xC_{n}")
+    return colors
+
+
+def run_selftest() -> None:
+    run_strict_io_selftest()
+    repo_root = Path(__file__).resolve().parent.parent
+    validate_zenodo_metadata(repo_root / ".zenodo.json")
+    arcs = load_and_verify_qr23_arcs(repo_root / "certificates" / "qr23.arcs")
+
+    ex_lines = split_lf_lines(
+        read_strict_utf8_lf(repo_root / "certificates" / "examples.txt"),
+        require_trailing_lf=True,
+        allow_empty=False,
+        label="examples.txt",
+    )
+    require(len(ex_lines) == 8, f"Expected 8 shipped examples, got {len(ex_lines)}")
+    for idx, line in enumerate(ex_lines):
+        m_s, n_s, v_s, h_s = split_canonical_spaces(line, expected_fields=4, label=f"examples.txt:{idx + 1}")
+        m = parse_canonical_int(m_s, label="m")
+        n = parse_canonical_int(n_s, label="n")
+        cols = color_torus(m, n, v_s, h_s)
+        verify_torus_coloring(m, n, v_s, h_s, cols, arcs, label=f"selftest example {idx}")
+
+    # Negative checks on invalid dimensions/bits/bools
+    bad_calls = [
+        (2, 3, "0" * 6, "0" * 6),
+        (True, 3, "0" * 3, "0" * 3),
+        (3, 3, "0" * 8 + "2", "0" * 9),
+        (3, 3, "0" * 8, "0" * 9),
+    ]
+    for args in bad_calls:
+        try:
+            color_torus(*args)
+        except ValueError:
+            continue
+        raise RuntimeError(f"color_torus accepted invalid input: {args!r}")
+
+    print("PASS color_torus --selftest")
+
+
+def main() -> None:
+    if len(sys.argv) == 2 and sys.argv[1] == "--selftest":
+        run_selftest()
+        return
+    if len(sys.argv) != 1:
+        print(f"Usage: {sys.argv[0]} [--selftest] < instances.txt", file=sys.stderr)
+        sys.exit(2)
+
+    raw = decode_strict_utf8_lf(sys.stdin.buffer.read(), label="stdin")
+    lines = split_lf_lines(raw, require_trailing_lf=False, allow_empty=False, label="stdin")
+    for idx, line in enumerate(lines):
+        m_s, n_s, v_s, h_s = split_canonical_spaces(line, expected_fields=4, label=f"stdin:{idx + 1}")
+        m = parse_canonical_int(m_s, label=f"stdin:{idx + 1} m")
+        n = parse_canonical_int(n_s, label=f"stdin:{idx + 1} n")
+        print(*color_torus(m, n, v_s, h_s))
 
 
 if __name__ == "__main__":
-    for line in sys.stdin:
-        if not line.strip():
-            continue
-        m_s, n_s, v_s, h_s = line.split()
-        print(*color_torus(int(m_s), int(n_s), v_s, h_s))
+    main()

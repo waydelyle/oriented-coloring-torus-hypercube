@@ -146,33 +146,85 @@ struct DratVerifier {
   }
 
   bool load_cnf(const string &path) {
-    ifstream fin(path);
+    ifstream fin(path, ios::binary);
     if (!fin) return false;
-    string line;
+    string raw((istreambuf_iterator<char>(fin)), istreambuf_iterator<char>());
+    if (raw.empty() || raw.back() != '\n') return false;
+    if (raw.find('\r') != string::npos || raw.find('\0') != string::npos) return false;
+
+    auto parse_canon_int = [](const string &tok, int &out) -> bool {
+      if (tok.empty()) return false;
+      size_t start = 0;
+      bool neg = false;
+      if (tok[0] == '-') {
+        neg = true;
+        start = 1;
+        if (tok.size() == 1 || tok[1] == '0') return false;
+      } else if (tok.size() > 1 && tok[0] == '0') {
+        return false;
+      }
+      int64_t val = 0;
+      for (size_t i = start; i < tok.size(); i++) {
+        char c = tok[i];
+        if (c < '0' || c > '9') return false;
+        val = val * 10 + (c - '0');
+        if (val > 2000000000LL) return false;
+      }
+      out = static_cast<int>(neg ? -val : val);
+      return true;
+    };
+
+    auto split_tokens = [](const string &line, vector<string> &toks) -> bool {
+      toks.clear();
+      if (line.empty() || line.front() == ' ' || line.back() == ' ') return false;
+      size_t i = 0;
+      while (i < line.size()) {
+        size_t j = line.find(' ', i);
+        if (j == string::npos) j = line.size();
+        if (j == i) return false;
+        toks.push_back(line.substr(i, j - i));
+        i = j + 1;
+      }
+      return true;
+    };
+
+    bool saw_header = false;
     int declared_vars = 0, declared_clauses = 0;
-    vector<int> cur;
-    while (getline(fin, line)) {
-      if (line.empty() || line[0] == 'c') continue;
+    vector<string> toks;
+    size_t pos = 0;
+    while (pos < raw.size()) {
+      size_t nl = raw.find('\n', pos);
+      if (nl == string::npos) return false;
+      string line = raw.substr(pos, nl - pos);
+      pos = nl + 1;
+      if (line.empty()) return false;
+      if (line[0] == 'c') continue;
       if (line[0] == 'p') {
-        istringstream iss(line);
-        string p, cnf;
-        iss >> p >> cnf >> declared_vars >> declared_clauses;
+        if (saw_header) return false;
+        if (!split_tokens(line, toks) || toks.size() != 4) return false;
+        if (toks[0] != "p" || toks[1] != "cnf") return false;
+        if (!parse_canon_int(toks[2], declared_vars) || !parse_canon_int(toks[3], declared_clauses)) return false;
+        if (declared_vars <= 0 || declared_clauses <= 0) return false;
         num_vars = max(num_vars, declared_vars);
+        saw_header = true;
         continue;
       }
-      istringstream iss(line);
-      int x;
-      while (iss >> x) {
-        if (x == 0) {
-          add_clause_raw(cur);
-          cur.clear();
+      if (!saw_header) return false;
+      if (!split_tokens(line, toks) || toks.size() < 2) return false;
+      vector<int> cur;
+      for (size_t i = 0; i < toks.size(); i++) {
+        int x = 0;
+        if (!parse_canon_int(toks[i], x)) return false;
+        if (i + 1 == toks.size()) {
+          if (x != 0) return false;
         } else {
+          if (x == 0 || abs(x) > declared_vars) return false;
           cur.push_back(x);
         }
       }
+      add_clause_raw(cur);
     }
-    if (!cur.empty()) add_clause_raw(cur);
-    return static_cast<int>(db.size()) == declared_clauses;
+    return saw_header && static_cast<int>(db.size()) == declared_clauses;
   }
 
   bool verify_binary_drat(const string &path, int &n_add, int &n_del, int &n_rup, int &n_rat) {
