@@ -1,0 +1,23 @@
+{
+  "title": "Oriented and Pushable Coloring Bounds for Toroidal Grids and Hypercubes: Paley QR_23 Proof, Exact Q_4 Determinations, and Explicit Harmonious Coloring",
+  "upload_type": "dataset",
+  "description": "Machine-checked proofs, DRAT certificates, symmetry-orbit tables, and standalone verifiers for three results on oriented, pushable, and harmonious colorings: (1) every orientation of a toroidal grid C_m x C_n (m, n >= 3) admits a homomorphism to the 23-vertex Paley tournament QR_23, giving chi_o(C_m x C_n) <= 23 and improving Ochem et al. (26) and Nenca (27; width-7 bound 24) strictly for min(m, n) >= 7; (2) exact determinations chi_o(Q_4) = 9 and chi_p(Q_4) = 8 across all 2^32 orientations of the 4-cube (isomorphic to C_4 x C_4), accompanied by machine-checked confirmations chi_o(Q_3) = 7 (upper bound previously known from Pinlou 2006) and chi_p(Q_3) = 5; and (3) an explicit parity-split harmonious coloring establishing h(Q_d) <= 2^s (2^floor(h/2) + 2^ceil(h/2)) < (3/sqrt(2)) sqrt(d * 2^d) = Theta(sqrt(d * 2^d)) for all d >= 1, with corollaries chi_p(Q_d) <= chi_o(Q_d) < (3/sqrt(2)) sqrt(d * 2^d) (priority provisional pending full-text library review of paywalled harmonious-coloring papers).",
+  "creators": [
+    {
+      "name": "Lyle, Wayde",
+      "affiliation": "Independent (Isle of Man)",
+      "orcid": "0009-0002-3379-4540"
+    }
+  ],
+  "license": "MIT",
+  "version": "v1.0.0",
+  "keywords": [
+    "oriented chromatic number",
+    "pushable chromatic number",
+    "harmonious coloring",
+    "toroidal grids",
+    "hypercubes",
+    "Paley tournament",
+    "DRAT certificates"
+  ]
+}

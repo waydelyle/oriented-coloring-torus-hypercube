@@ -1,0 +1,15 @@
+# Compiled binaries and build artifacts
+*.o
+*.out
+*.exe
+*.dSYM/
+build/
+tmp_bin/
+
+# Python caches
+__pycache__/
+*.py[cod]
+
+# OS metadata
+.DS_Store
+Thumbs.db

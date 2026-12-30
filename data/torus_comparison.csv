@@ -1,0 +1,10 @@
+scope,min_width,best_prior_upper,prior_source,qr23_bound,improves_prior
+"C_3 x C_3 (exact)",3,9,"Nenca (PhD thesis, Thm 6.5)",23,no
+"C_3 x C_n (n >= 3)",3,16,"Nenca (PhD thesis, Thm 6.5 & Table 1.2)",23,no
+"C_4 x C_4 (= Q_4, exact)",4,18,"Nenca (PhD thesis, Thm 6.5 & Table 1.2); exact Q_4 = 9 here",23,"no (exact Q_4 = 9 improves 18)"
+"C_4 x C_n (n >= 3)",4,18,"Nenca (PhD thesis, Thm 6.5 & Table 1.2)",23,no
+"C_5 x C_n (n >= 3)",5,20,"Nenca (PhD thesis, Thm 6.5 & Table 1.2)",23,no
+"C_6 x C_n (n >= 3)",6,22,"Nenca (PhD thesis, Thm 6.5 & Table 1.2)",23,no
+"C_7 x C_n (n >= 7)",7,24,"Nenca (PhD thesis, Thm 6.5 & Table 1.2)",23,"yes (24 -> 23)"
+"C_m x C_n (min(m,n) >= 8)",8+,26,"Dybizbanski, Ochem, Pinlou, Szepietowski (Cor. 14, max degree 4)",23,"yes (26 -> 23)"
+"C_m x C_n (all m,n >= 3, torus-specific)",all,27,"Nenca (PhD thesis, Thm 6.4, QR_11 + Tromp 24)",23,"yes (27 -> 23; single fixed target QR_23)"
